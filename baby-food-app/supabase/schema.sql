@@ -121,21 +121,13 @@ create table if not exists public.allergy_tests (
   created_at  timestamptz not null default now()
 );
 
--- AI 식단 추천 결과 (두 기기에서 같이 보기)
-create table if not exists public.ai_plans (
-  id          uuid primary key default gen_random_uuid(),
-  plan        jsonb,
-  raw         text,
-  created_at  timestamptz not null default now()
-);
-
 -- ---------------------------------------------------------------------
 -- 3) RLS: 올바른 가족 PIN 헤더가 있을 때만 읽기/쓰기 가능
 -- ---------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['cubes', 'meals', 'allergy_tests', 'ai_plans'] loop
+  foreach t in array array['cubes', 'meals', 'allergy_tests'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists family_all on public.%I', t);
     execute format(

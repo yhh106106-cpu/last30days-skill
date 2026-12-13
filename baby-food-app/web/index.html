@@ -168,12 +168,6 @@
   .stage.cur { border: 2px solid var(--accent); }
   ul.tips { margin: 0; padding-left: 18px; }
   ul.tips li { margin: 4px 0; }
-  .plan-meal { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
-  .plan-meal:first-of-type { border-top: 0; }
-  .spinner { width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,.5); border-top-color: #fff; border-radius: 50%;
-    display: inline-block; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  pre.raw { white-space: pre-wrap; font-size: 13px; }
   .empty { text-align: center; color: var(--sub); padding: 22px 0; font-size: 14px; }
 </style>
 </head>
@@ -225,26 +219,6 @@
     <div id="allergyList"></div>
   </section>
 
-  <!-- AI 추천 -->
-  <section id="tab-ai" class="hidden">
-    <div class="card">
-      <h3>✨ AI 식단 추천</h3>
-      <div class="muted" style="margin-bottom:10px">남은 큐브 재고, 최근 잘 먹은/거부한 메뉴, 알레르기 통과·주의 재료를 자동으로 묶어 AI에게 보냅니다.</div>
-      <div class="field">
-        <span class="lbl">기간</span>
-        <div class="seg" id="aiDays">
-          <button data-v="3">3일</button><button data-v="4" class="on">4일</button><button data-v="5">5일</button>
-        </div>
-      </div>
-      <div class="field">
-        <span class="lbl">추가 요청 (선택)</span>
-        <input id="aiReq" maxlength="300" placeholder="예: 애호박 큐브 위주로, 오후엔 묽게" />
-      </div>
-      <button class="btn primary block big" id="aiBtn" data-action="ai">✨ 남은 큐브로 이번 주 식단 추천받기</button>
-    </div>
-    <div id="aiResult"></div>
-  </section>
-
   <!-- 가이드 -->
   <section id="tab-guide" class="hidden"></section>
 </main>
@@ -253,7 +227,6 @@
   <button data-tab="log" class="on"><span class="i">🥣</span>기록</button>
   <button data-tab="cubes"><span class="i">🧊</span>큐브</button>
   <button data-tab="allergy"><span class="i">🩺</span>알레르기</button>
-  <button data-tab="ai"><span class="i">✨</span>AI 추천</button>
   <button data-tab="guide"><span class="i">📖</span>가이드</button>
 </nav>
 
@@ -325,7 +298,7 @@ function renderHeader() {
 /* ---------------- 상태 & Supabase ---------------- */
 const state = {
   pin: localStorage.getItem('familyPin') || '',
-  cubes: [], meals: [], allergies: [], plan: null,
+  cubes: [], meals: [], allergies: [],
   tab: 'log', logDate: today(), live: false,
 };
 let sb = null, channel = null;
@@ -343,15 +316,14 @@ async function sha(text) {
 
 async function loadAll() {
   const since = addDays(today(), -90);
-  const [c, m, a, p] = await Promise.all([
+  const [c, m, a] = await Promise.all([
     sb.from('cubes').select('*').order('expires_on'),
     sb.from('meals').select('*').gte('eaten_on', since).order('eaten_on', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('allergy_tests').select('*').order('first_date', { ascending: false }),
-    sb.from('ai_plans').select('*').order('created_at', { ascending: false }).limit(1),
   ]);
-  const err = c.error || m.error || a.error || p.error;
+  const err = c.error || m.error || a.error;
   if (err) { toast('불러오기 실패: ' + err.message); return; }
-  state.cubes = c.data; state.meals = m.data; state.allergies = a.data; state.plan = p.data[0] || null;
+  state.cubes = c.data; state.meals = m.data; state.allergies = a.data;
   renderAll();
 }
 
@@ -410,12 +382,12 @@ $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]'); if (!b) return;
   state.tab = b.dataset.tab;
   $$('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-  ['log', 'cubes', 'allergy', 'ai', 'guide'].forEach(t => $('#tab-' + t).classList.toggle('hidden', t !== state.tab));
+  ['log', 'cubes', 'allergy', 'guide'].forEach(t => $('#tab-' + t).classList.toggle('hidden', t !== state.tab));
   window.scrollTo(0, 0);
 });
 
 /* ---------------- 렌더링 ---------------- */
-function renderAll() { renderHeader(); renderLog(); renderCubes(); renderAllergy(); renderPlan(); }
+function renderAll() { renderHeader(); renderLog(); renderCubes(); renderAllergy(); }
 
 function cubeBadge(c) {
   const left = diffDays(c.expires_on, today());
@@ -506,32 +478,6 @@ function renderAllergy() {
       ${a.memo ? `<div style="font-size:14px;margin-top:8px">📝 ${esc(a.memo)}</div>` : ''}
     </div>`;
   }).join('');
-}
-
-function renderPlan() {
-  const el = $('#aiResult');
-  if (!state.plan) { el.innerHTML = ''; return; }
-  const p = state.plan.plan, when = new Date(state.plan.created_at);
-  const head = `<div class="muted" style="margin:14px 4px 8px">최근 추천 · ${when.getMonth() + 1}/${when.getDate()} ${pad2(when.getHours())}:${pad2(when.getMinutes())}</div>`;
-  if (!p) { el.innerHTML = head + `<div class="card"><pre class="raw">${esc(state.plan.raw)}</pre></div>`; return; }
-  const list = (arr) => (arr && arr.length) ? `<ul class="tips">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
-  el.innerHTML = head +
-    (p.summary ? `<div class="card" style="background:var(--accent-soft);border-color:transparent">${esc(p.summary)}</div>` : '') +
-    (p.days || []).map(d => `<div class="card">
-      <h3>${esc(d.label || d.date)} <span class="muted">${esc(d.date && d.label ? d.date : '')}</span></h3>
-      ${(d.meals || []).map(m => `<div class="plan-meal">
-        <div class="slot">${esc(m.slot)}</div>
-        <div class="grow"><b>${esc(m.menu)}</b>${m.amount ? ` <span class="muted">${esc(m.amount)}</span>` : ''}
-          <div class="muted">${(m.cubes || []).map(c => `🧊${esc(c.name)}×${esc(c.qty)}`).join(' ')}</div>
-          ${m.tip ? `<div style="font-size:13px">💡 ${esc(m.tip)}</div>` : ''}</div>
-      </div>`).join('')}
-    </div>`).join('') +
-    ((p.cubeUsage || []).length ? `<div class="card"><h3>🧊 큐브 사용 계획</h3><table class="t">${p.cubeUsage.map(u =>
-      `<tr><th>${esc(u.name)}</th><td>${esc(u.use)}개 사용 → ${esc(u.left)}개 남음</td></tr>`).join('')}</table></div>` : '') +
-    (p.newFood ? `<div class="card"><h3>🌱 다음 새 재료</h3>${esc(p.newFood)}</div>` : '') +
-    ((p.cookNext || []).length ? `<div class="card"><h3>🍳 다음에 만들 큐브</h3>${list(p.cookNext)}</div>` : '') +
-    ((p.cautions || []).length ? `<div class="card"><h3>⚠️ 주의</h3>${list(p.cautions)}</div>` : '') +
-    `<div class="muted" style="margin:6px 4px">AI 추천은 참고용입니다. 아기 상태에 따라 조절하고, 이상 시 소아과와 상담하세요.</div>`;
 }
 
 /* ---------------- 시트(모달) ---------------- */
@@ -774,37 +720,6 @@ function copyText(text) {
   } else toast(fallback() ? '📋 복사 완료!' : '복사 실패 — 다시 눌러 주세요');
 }
 
-/* ---------------- AI 추천 ---------------- */
-let aiDays = '4';
-$('#aiDays').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  aiDays = b.dataset.v; $$('#aiDays button').forEach(x => x.classList.toggle('on', x === b));
-});
-async function runAI() {
-  const btn = $('#aiBtn');
-  if (!state.cubes.some(c => c.remaining > 0)) return toast('남은 큐브가 없어요. 큐브부터 등록해 주세요');
-  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>AI가 식단을 짜는 중… (10~30초)';
-  try {
-    const { data, error } = await sb.functions.invoke('meal-plan', {
-      body: { days: +aiDays, request: $('#aiReq').value.trim() },
-      headers: { 'x-family-pin': state.pin },
-    });
-    if (error) {
-      let msg = error.message;
-      try { const j = await error.context.json(); msg = j.error || msg; } catch {}
-      throw new Error(msg);
-    }
-    if (data.error) throw new Error(data.error);
-    state.plan = { plan: data.plan, raw: data.raw, created_at: data.created_at || new Date().toISOString() };
-    renderPlan(); notifyOthers(); toast('식단 추천 완료 ✨');
-    $('#aiResult').scrollIntoView({ behavior: 'smooth' });
-  } catch (e) {
-    toast('추천 실패: ' + e.message, 4000);
-  } finally {
-    btn.disabled = false; btn.textContent = '✨ 남은 큐브로 이번 주 식단 추천받기';
-  }
-}
-
 /* ---------------- 가이드 ---------------- */
 const STAGES = [
   { key: '초기', range: '생후 4~6개월 (보통 만 6개월 전후 시작)', rows: [
@@ -886,7 +801,6 @@ document.addEventListener('click', async e => {
   else if (action === 'new-allergy') openAllergyForm();
   else if (action === 'edit-cube') openCubeForm(state.cubes.find(c => c.id === id));
   else if (action === 'edit-allergy') openAllergyForm(state.allergies.find(a => a.id === id));
-  else if (action === 'ai') runAI();
   else if (action === 'day') { state.logDate = addDays(state.logDate, +el.dataset.d); renderLog(); }
   else if (action === 'goto') { state.logDate = el.dataset.date; renderLog(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (action === 'adj') {
